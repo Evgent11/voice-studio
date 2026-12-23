@@ -9,7 +9,7 @@ services:
       OLLAMA_MODEL: gemma4:e4b
       LABS_URL: http://127.0.0.1:7860
     volumes:
-      - ./data:/app/data
+      - studio_data:/app/data
       - torch_cache:/root/.cache/torch
       - hf_cache:/root/.cache/huggingface
     depends_on:
@@ -36,6 +36,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  studio_data:
   torch_cache:
   hf_cache:
   ollama_data:

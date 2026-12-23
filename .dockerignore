@@ -1,0 +1,13 @@
+data/
+.git/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.docx
+*.pptx
+*.log
+*.wav
+*.pt
+.DS_Store
+Thumbs.db

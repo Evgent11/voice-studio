@@ -29,8 +29,11 @@ if (Test-Path $labsPy) {
     # Start the 4-labs Gradio app together with Voice Studio if present and not already running
     if (Test-Path $labsApp) {
         if (-not (Test-PortOpen $labsPort)) {
+            $labsDirAbs = (Resolve-Path $labsDir).Path
+            $labsRunner = (Get-Command python -ErrorAction SilentlyContinue).Source
+            if (-not $labsRunner) { $labsRunner = (Resolve-Path $labsPy).Path }
             Write-Host "Запуск сервера лабораторных (4 лабы) на http://127.0.0.1:$labsPort ..." -ForegroundColor Magenta
-            Start-Process -FilePath $labsPy -ArgumentList "app.py" -WorkingDirectory $labsDir -WindowStyle Minimized | Out-Null
+            Start-Process -FilePath $labsRunner -ArgumentList "app.py" -WorkingDirectory $labsDirAbs -WindowStyle Minimized | Out-Null
         } else {
             Write-Host "Сервер лабораторных уже работает на http://127.0.0.1:$labsPort" -ForegroundColor DarkGray
         }

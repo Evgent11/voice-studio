@@ -241,7 +241,8 @@ function setupDropZone(element, onFile) {
 }
 
 function switchView(viewId) {
-  document.querySelectorAll(".nav-item").forEach((btn) => {
+  if (!viewId) return;
+  document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === viewId);
   });
   document.querySelectorAll(".view").forEach((sec) => {
@@ -1212,7 +1213,7 @@ async function runWithProgress(slotId, fn) {
 
 // ---------- Init & Event Bindings ----------
 function bindEvents() {
-  document.querySelectorAll(".nav-item").forEach((btn) => {
+  document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
   document.getElementById("goCreateVoiceBtn").onclick = () => switchView("creation");

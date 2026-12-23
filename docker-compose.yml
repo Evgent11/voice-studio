@@ -7,25 +7,13 @@ services:
     environment:
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: gemma4:e4b
-      EDGE_TTS_URL: http://edge-tts:5050/v1/audio/speech
       LABS_URL: http://127.0.0.1:7860
     volumes:
       - ./data:/app/data
       - torch_cache:/root/.cache/torch
       - hf_cache:/root/.cache/huggingface
     depends_on:
-      - edge-tts
       - ollama
-    restart: unless-stopped
-
-  edge-tts:
-    image: travisvn/openai-edge-tts:latest
-    container_name: voice-studio-edge-tts
-    ports:
-      - "5050:5050"
-    environment:
-      API_KEY: your_api_key_here
-      DEFAULT_VOICE: ru-RU-DmitryNeural
     restart: unless-stopped
 
   ollama:
@@ -35,18 +23,17 @@ services:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama serve &
+        SERVER_PID=$$!
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        if ! ollama list | grep -q "gemma4:e4b"; then
+          ollama pull gemma4:e4b || true
+        fi
+        wait $$SERVER_PID
     restart: unless-stopped
-
-  ollama-init:
-    image: curlimages/curl:latest
-    depends_on:
-      - ollama
-    entrypoint: >
-      sh -c "
-      until curl -sf http://ollama:11434/api/tags >/dev/null 2>&1; do sleep 2; done &&
-      curl -sf http://ollama:11434/api/pull -d '{\"name\":\"gemma4:e4b\"}' || true
-      "
-    restart: "no"
 
 volumes:
   torch_cache:

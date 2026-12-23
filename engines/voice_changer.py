@@ -1,6 +1,6 @@
 import os
 import tempfile
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 
@@ -32,14 +32,19 @@ def replace_voice(
     mode: str,
     settings: Optional[Dict[str, Any]],
     out_path: str,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> Dict[str, Any]:
     """Re-voice an existing audio recording using the selected voice profile."""
     cfg = settings or {}
     sr = DEFAULT_SAMPLE_RATE
+    if progress_cb:
+        progress_cb(8, "Загрузка исходной аудиозаписи...")
     src_audio, _ = load_audio_mono(source_audio_path, target_sr=sr)
     total_samples = src_audio.size
 
     if mode == "timbre_dsp":
+        if progress_cb:
+            progress_cb(40, "Анализ спектрального центроида...")
         target_dsp = _estimate_profile_dsp(profile)
         # Estimate source spectral tilt to shift relative timbre toward target profile
         src_spec = np.abs(np.fft.rfft(src_audio[: min(src_audio.size, sr * 3)]))
@@ -50,6 +55,8 @@ def replace_voice(
             np.clip(target_dsp["pitch_semitones"] - src_pitch_offset, -7.0, 7.0)
         )
 
+        if progress_cb:
+            progress_cb(72, "Преобразование тембра (WSOLA)...")
         converted = apply_voice_dsp(
             src_audio,
             sr=sr,
@@ -66,6 +73,8 @@ def replace_voice(
 
     # Default mode: ASR -> TTS with timeline alignment
     lang = cfg.get("language")
+    if progress_cb:
+        progress_cb(18, "Распознавание сегментов (Whisper)...")
     segments = transcribe_segments(source_audio_path, language=lang)
     if not segments:
         raise ValueError(
@@ -75,8 +84,12 @@ def replace_voice(
     timeline = np.zeros(max(total_samples, sr), dtype=np.float32)
     transcript_parts: List[str] = []
     cursor = 0
+    total_seg = max(1, len(segments))
 
-    for seg in segments:
+    for idx, seg in enumerate(segments):
+        if progress_cb:
+            pct = 32 + int((idx / total_seg) * 58)
+            progress_cb(pct, f"Переозвучка сегмента {idx + 1}/{total_seg}...")
         transcript_parts.append(seg["text"])
         start_sample = max(cursor, int(round(seg["start"] * sr)))
         fd, seg_wav = tempfile.mkstemp(suffix=".wav")
@@ -96,6 +109,8 @@ def replace_voice(
         timeline[start_sample:end_sample] = seg_audio
         cursor = end_sample + int(0.04 * sr)
 
+    if progress_cb:
+        progress_cb(94, "Сборка таймлайна и сохранение WAV...")
     # Trim trailing silence
     nz = np.where(np.abs(timeline) > 0.005)[0]
     if nz.size > 0:

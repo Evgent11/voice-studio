@@ -43,7 +43,7 @@ services:
       - ollama
     entrypoint: >
       sh -c "
-      sleep 5 &&
+      until curl -sf http://ollama:11434/api/tags >/dev/null 2>&1; do sleep 2; done &&
       curl -sf http://ollama:11434/api/pull -d '{\"name\":\"gemma4:e4b\"}' || true
       "
     restart: "no"

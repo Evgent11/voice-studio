@@ -3,7 +3,7 @@ import importlib.util
 import os
 import tempfile
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import numpy as np
 from scipy.signal import istft, stft
@@ -104,8 +104,11 @@ def _transfer_speaker_timbre(
     similarity: float = 0.8,
     speed: float = 1.0,
     adapter_path: Optional[str] = None,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> np.ndarray:
     """Gentle F0 pitch and spectral-envelope transfer (uses fine-tuned neural adapter if available)."""
+    if progress_cb:
+        progress_cb(72, "Оценка частоты основного тона F0...")
     src_f0 = _estimate_f0_hz(base_audio, sr)
     ref_f0 = _estimate_f0_hz(ref_audio, sr)
     ratio = float(np.clip(ref_f0 / max(src_f0, 60.0), 0.72, 1.38))
@@ -119,6 +122,8 @@ def _transfer_speaker_timbre(
     strength = float(np.clip(similarity, 0.15, 1.0)) * 0.52
 
     if adapter_path and os.path.exists(adapter_path):
+        if progress_cb:
+            progress_cb(82, "Применение дообученного адаптера тембра...")
         try:
             predicted_delta = predict_adapter_delta(adapter_path, src_env)
             diff_bands = np.clip(predicted_delta * (strength / 0.42), -0.65, 0.65)
@@ -126,9 +131,13 @@ def _transfer_speaker_timbre(
             ref_env = _spectral_envelope(ref_audio, sr, n_fft=n_fft, n_bands=24)
             diff_bands = np.clip((ref_env - src_env) * strength, -0.65, 0.65)
     else:
+        if progress_cb:
+            progress_cb(82, "Перенос 24-полосной огибающей спектра...")
         ref_env = _spectral_envelope(ref_audio, sr, n_fft=n_fft, n_bands=24)
         diff_bands = np.clip((ref_env - src_env) * strength, -0.65, 0.65)
 
+    if progress_cb:
+        progress_cb(90, "Обратное преобразование STFT (ISTFT)...")
     freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
     band_edges = np.geomspace(80.0, min(10000.0, sr * 0.48), 25)
     centers = 0.5 * (band_edges[:-1] + band_edges[1:])
@@ -163,7 +172,11 @@ def _synthesize_xtts(
 
 
 def _synthesize_spectral_vc(
-    text: str, profile: Dict[str, Any], out_path: str, cfg: Dict[str, Any]
+    text: str,
+    profile: Dict[str, Any],
+    out_path: str,
+    cfg: Dict[str, Any],
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> str:
     similarity = float(cfg.get("similarity", 0.80))
     speed = float(cfg.get("speed", 1.0))
@@ -179,11 +192,19 @@ def _synthesize_spectral_vc(
     os.close(fd)
     try:
         ok = _synthesize_silero_wav(
-            text, raw_wav, gender=gender, pitch_hint=float(params.get("pitch_semitones", 0.0))
+            text,
+            raw_wav,
+            gender=gender,
+            pitch_hint=float(params.get("pitch_semitones", 0.0)),
+            progress_cb=progress_cb,
         )
         if not ok:
+            if progress_cb:
+                progress_cb(35, "Синтез через Edge-TTS...")
             ok = _synthesize_edge_tts_wav(text, raw_wav, gender=gender)
         if not ok:
+            if progress_cb:
+                progress_cb(45, "Синтез через системный SAPI...")
             ok = _synthesize_sapi_wav(text, raw_wav, gender=gender, speed=1.0)
         if ok:
             base_audio, _ = load_audio_mono(raw_wav, DEFAULT_SAMPLE_RATE)
@@ -203,8 +224,11 @@ def _synthesize_spectral_vc(
                 similarity=similarity,
                 speed=final_speed,
                 adapter_path=adapter_path if adapter_path and os.path.exists(adapter_path) else None,
+                progress_cb=progress_cb,
             )
         else:
+            if progress_cb:
+                progress_cb(82, "Применение DSP (тон, скорость, теплота)...")
             styled = apply_voice_dsp(
                 base_audio,
                 sr=DEFAULT_SAMPLE_RATE,
@@ -212,6 +236,8 @@ def _synthesize_spectral_vc(
                 speed=final_speed,
                 warmth=float(params.get("warmth", 0.0)),
             )
+        if progress_cb:
+            progress_cb(95, "Сохранение WAV...")
         return save_wav(out_path, styled, sr=DEFAULT_SAMPLE_RATE)
     finally:
         if os.path.exists(raw_wav):
@@ -223,9 +249,10 @@ def synthesize_heavy(
     profile: Dict[str, Any],
     out_path: str,
     settings: Optional[Dict[str, Any]] = None,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> str:
     """High-quality speaker-matched synthesis (Spectral-VC HD directly)."""
-    return _synthesize_spectral_vc(text, profile, out_path, settings or {})
+    return _synthesize_spectral_vc(text, profile, out_path, settings or {}, progress_cb=progress_cb)
 
 
 def synthesize_by_engine(
@@ -234,17 +261,20 @@ def synthesize_by_engine(
     profile: Dict[str, Any],
     out_path: str,
     settings: Optional[Dict[str, Any]] = None,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> str:
     """Dispatch synthesis strictly to the chosen TTS model without silent hijacking."""
     cfg = settings or {}
     if engine_id == "light":
-        return synthesize_light(text, profile, out_path, cfg)
+        return synthesize_light(text, profile, out_path, cfg, progress_cb=progress_cb)
 
     if engine_id == "xtts_v2":
         if not is_xtts_available():
             raise RuntimeError(
                 "Модель Coqui XTTS-v2 не установлена. Запустите install_heavy_models.ps1 или выберите Spectral-VC HD."
             )
+        if progress_cb:
+            progress_cb(40, "Синтез Coqui XTTS-v2...")
         return _synthesize_xtts(text, profile, out_path, cfg)
 
     if engine_id == "f5_tts":
@@ -252,6 +282,6 @@ def synthesize_by_engine(
             raise RuntimeError(
                 "Модель F5-TTS Flow не установлена. Запустите install_heavy_models.ps1 или выберите Spectral-VC HD."
             )
-        return synthesize_f5(text, profile, out_path, cfg)
+        return synthesize_f5(text, profile, out_path, cfg, progress_cb=progress_cb)
 
-    return _synthesize_spectral_vc(text, profile, out_path, cfg)
+    return _synthesize_spectral_vc(text, profile, out_path, cfg, progress_cb=progress_cb)

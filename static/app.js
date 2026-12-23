@@ -1143,6 +1143,73 @@ function setVcUploadedFile(up) {
   mountCustomPlayer("vcSourcePlayerSlot", up.url);
 }
 
+// ---------- Live Progress Bar Helper ----------
+function genTaskId() {
+  return "t_" + Math.random().toString(16).slice(2) + Date.now().toString(16);
+}
+
+async function runWithProgress(slotId, fn) {
+  const slot = document.getElementById(slotId);
+  const taskId = genTaskId();
+  const startedAt = performance.now();
+  let timer = null;
+  let stopped = false;
+
+  const render = (pct, stage) => {
+    if (!slot) return;
+    const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
+    const fill = slot.querySelector(".vox-progress-fill");
+    const stageEl = slot.querySelector(".vox-progress-stage");
+    const statsEl = slot.querySelector(".vox-progress-stats");
+    if (fill) fill.style.width = `${Math.max(4, Math.min(100, pct))}%`;
+    if (stageEl) stageEl.textContent = stage;
+    if (statsEl) statsEl.textContent = `${Math.round(pct)}% • ${elapsed}с`;
+  };
+
+  if (slot) {
+    slot.innerHTML = `
+      <div class="vox-progress-head">
+        <span class="vox-progress-stage">Подготовка...</span>
+        <span class="vox-progress-stats">0% • 0.0с</span>
+      </div>
+      <div class="vox-progress-track"><div class="vox-progress-fill"></div></div>
+    `;
+    slot.classList.remove("hidden");
+  }
+
+  let currentPct = 5;
+  let currentStage = "Подготовка...";
+  const poll = async () => {
+    if (stopped) return;
+    try {
+      const p = await fetch(`/api/progress/${taskId}`).then((r) => (r.ok ? r.json() : null));
+      if (p && typeof p.percent === "number") {
+        currentPct = Math.max(currentPct, p.percent);
+        if (p.stage) currentStage = p.stage;
+      }
+    } catch {}
+    if (!stopped) render(currentPct, currentStage);
+  };
+  timer = setInterval(poll, 250);
+  render(currentPct, currentStage);
+
+  try {
+    const res = await fn(taskId);
+    stopped = true;
+    clearInterval(timer);
+    render(100, "Готово");
+    setTimeout(() => {
+      if (slot) slot.classList.add("hidden");
+    }, 650);
+    return res;
+  } catch (err) {
+    stopped = true;
+    clearInterval(timer);
+    if (slot) slot.classList.add("hidden");
+    throw err;
+  }
+}
+
 // ---------- Init & Event Bindings ----------
 function bindEvents() {
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -1264,19 +1331,22 @@ function bindEvents() {
     btn.disabled = true;
     btn.textContent = "Синтез...";
     try {
-      const data = await apiJson("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          profile_id,
-          text,
-          engine: state.selectedEngine,
-          stability: Number(document.getElementById("ttsStability").value),
-          similarity: Number(document.getElementById("ttsSimilarity").value),
-          speed: Number(document.getElementById("ttsSpeed").value),
-          language: document.getElementById("ttsLanguage").value,
-        }),
-      });
+      const data = await runWithProgress("ttsProgress", (task_id) =>
+        apiJson("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            profile_id,
+            text,
+            engine: state.selectedEngine,
+            stability: Number(document.getElementById("ttsStability").value),
+            similarity: Number(document.getElementById("ttsSimilarity").value),
+            speed: Number(document.getElementById("ttsSpeed").value),
+            language: document.getElementById("ttsLanguage").value,
+            task_id,
+          }),
+        })
+      );
       const item = data.item;
       document.getElementById("ttsResultTitle").textContent = item.profile_name;
       document.getElementById("ttsResultDuration").textContent = `${item.duration_sec} сек`;
@@ -1344,18 +1414,21 @@ function bindEvents() {
     try {
       await discardDraftUrl(state.cloneDraftUrl);
       state.cloneDraftUrl = null;
-      const res = await apiJson("/api/profiles/clone", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          audio_id: state.cloneUpload.file_id,
-          name: document.getElementById("cloneName").value.trim() || "Предпрослушивание",
-          description: document.getElementById("cloneDesc").value.trim(),
-          ref_text: document.getElementById("cloneRefText").value.trim(),
-          engine: document.getElementById("cloneEngineSelect").value,
-          preview_only: true,
-        }),
-      });
+      const res = await runWithProgress("cloneProgress", (task_id) =>
+        apiJson("/api/profiles/clone", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            audio_id: state.cloneUpload.file_id,
+            name: document.getElementById("cloneName").value.trim() || "Предпрослушивание",
+            description: document.getElementById("cloneDesc").value.trim(),
+            ref_text: document.getElementById("cloneRefText").value.trim(),
+            engine: document.getElementById("cloneEngineSelect").value,
+            preview_only: true,
+            task_id,
+          }),
+        })
+      );
       if (res.ref_text && !document.getElementById("cloneRefText").value.trim()) {
         document.getElementById("cloneRefText").value = res.ref_text;
       }
@@ -1434,11 +1507,13 @@ function bindEvents() {
     try {
       await discardDraftUrl(state.designDraftUrl);
       state.designDraftUrl = null;
-      const res = await apiJson("/api/profiles/design", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(designPayload(true)),
-      });
+      const res = await runWithProgress("designProgress", (task_id) =>
+        apiJson("/api/profiles/design", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...designPayload(true), task_id }),
+        })
+      );
       state.designDraftUrl = res.preview_url;
       document.getElementById("designPreviewMetrics").textContent = formatMetrics(res.metrics);
       genBtn.classList.add("hidden");
@@ -1513,18 +1588,21 @@ function bindEvents() {
     btn.disabled = true;
     btn.textContent = "Обработка...";
     try {
-      const res = await apiJson("/api/voice-change", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          source_audio_id: state.vcUpload.file_id,
-          profile_id,
-          engine: document.getElementById("vcEngineSelect").value,
-          mode: document.getElementById("vcModeSelect").value,
-          speed: Number(document.getElementById("vcSpeed").value),
-          language: "ru",
-        }),
-      });
+      const res = await runWithProgress("vcProgress", (task_id) =>
+        apiJson("/api/voice-change", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source_audio_id: state.vcUpload.file_id,
+            profile_id,
+            engine: document.getElementById("vcEngineSelect").value,
+            mode: document.getElementById("vcModeSelect").value,
+            speed: Number(document.getElementById("vcSpeed").value),
+            language: "ru",
+            task_id,
+          }),
+        })
+      );
       document.getElementById("vcEmptyState").classList.add("hidden");
       document.getElementById("vcResultBox").classList.remove("hidden");
       mountCustomPlayer("vcCompareOrigSlot", res.original_url);

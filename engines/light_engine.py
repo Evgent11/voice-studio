@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 import requests
@@ -168,7 +168,11 @@ def _split_chunks(text: str, max_len: int = 450) -> List[str]:
 
 
 def _synthesize_silero_wav(
-    text: str, out_wav: str, gender: str = "neutral", pitch_hint: float = 0.0
+    text: str,
+    out_wav: str,
+    gender: str = "neutral",
+    pitch_hint: float = 0.0,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> bool:
     """Offline neural Russian TTS via Silero v4_ru (natural prosody, zero robotic SAPI)."""
     # Only use Silero ru when text is predominantly Cyrillic (no raw digits/Latin unsupported chars)
@@ -183,10 +187,17 @@ def _synthesize_silero_wav(
     else:
         speaker = "aidar"
     try:
+        if progress_cb:
+            progress_cb(12, "Загрузка модели Silero TTS v4...")
         model = _get_silero()
         parts: List[np.ndarray] = []
+        chunks = _split_chunks(text)
+        total = max(1, len(chunks))
         pause = np.zeros(int(0.18 * DEFAULT_SAMPLE_RATE), dtype=np.float32)
-        for chunk in _split_chunks(text):
+        for idx, chunk in enumerate(chunks):
+            if progress_cb:
+                pct = 20 + int((idx / total) * 45)
+                progress_cb(pct, f"Синтез речи (фрагмент {idx + 1}/{total})...")
             audio_t = model.apply_tts(
                 text=chunk,
                 speaker=speaker,
@@ -202,6 +213,8 @@ def _synthesize_silero_wav(
             return False
         full = np.concatenate(parts[:-1]) if len(parts) > 1 else parts[0]
         save_wav(out_wav, full, sr=DEFAULT_SAMPLE_RATE)
+        if progress_cb:
+            progress_cb(68, "Базовая речь синтезирована")
         return True
     except Exception:
         return False
@@ -256,6 +269,7 @@ def synthesize_f5(
     profile: Dict[str, Any],
     out_path: str,
     settings: Optional[Dict[str, Any]] = None,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> str:
     """Explicit F5-TTS Flow synthesis using the shared F5TTS singleton."""
     if not is_f5_available():
@@ -268,14 +282,20 @@ def synthesize_f5(
     if not (ref_audio and os.path.exists(ref_audio)):
         raise RuntimeError("У выбранного профиля отсутствует референсное аудио для F5-TTS.")
     if not ref_text.strip():
+        if progress_cb:
+            progress_cb(15, "Распознавание эталонного аудио (Whisper)...")
         try:
             from audio_utils import transcribe_audio
 
             ref_text = transcribe_audio(ref_audio, language="ru")
         except Exception:
             ref_text = ""
+    if progress_cb:
+        progress_cb(30, "Загрузка F5-TTS (RU)...")
     model = _get_f5_model()
     nfe_step = int(16 + round(stability * 16))
+    if progress_cb:
+        progress_cb(50, f"Диффузионный синтез F5-TTS ({nfe_step} шагов)...")
     wav, sr, _ = model.infer(
         ref_file=ref_audio,
         ref_text=ref_text,
@@ -283,6 +303,8 @@ def synthesize_f5(
         speed=speed,
         nfe_step=nfe_step,
     )
+    if progress_cb:
+        progress_cb(90, "Нормализация и сохранение WAV...")
     audio = np.asarray(wav, dtype=np.float32)
     if sr != DEFAULT_SAMPLE_RATE:
         save_wav(out_path, audio, sr=sr)
@@ -295,6 +317,7 @@ def synthesize_light(
     profile: Dict[str, Any],
     out_path: str,
     settings: Optional[Dict[str, Any]] = None,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> str:
     """Fast Local DSP synthesis (always runs fast SAPI + profile DSP)."""
     cfg = settings or {}
@@ -304,11 +327,19 @@ def synthesize_light(
     os.close(fd)
     try:
         ok = _synthesize_silero_wav(
-            text, raw_wav, gender=str(dsp["gender"]), pitch_hint=float(dsp["pitch_semitones"])
+            text,
+            raw_wav,
+            gender=str(dsp["gender"]),
+            pitch_hint=float(dsp["pitch_semitones"]),
+            progress_cb=progress_cb,
         )
         if not ok:
+            if progress_cb:
+                progress_cb(35, "Синтез через Edge-TTS...")
             ok = _synthesize_edge_tts_wav(text, raw_wav, gender=str(dsp["gender"]))
         if not ok:
+            if progress_cb:
+                progress_cb(45, "Синтез через системный SAPI...")
             ok = _synthesize_sapi_wav(
                 text, raw_wav, gender=str(dsp["gender"]), speed=1.0
             )
@@ -318,6 +349,8 @@ def synthesize_light(
             sr = DEFAULT_SAMPLE_RATE
             audio = _synthesize_clean_fallback(text, sr=sr)
 
+        if progress_cb:
+            progress_cb(80, "Применение DSP (тон, скорость, теплота)...")
         profile_speed = float((profile.get("params") or {}).get("speed", 1.0))
         final_speed = float(np.clip(speed * profile_speed, 0.7, 1.45))
         styled = apply_voice_dsp(
@@ -327,6 +360,8 @@ def synthesize_light(
             speed=final_speed,
             warmth=float(dsp["warmth"]),
         )
+        if progress_cb:
+            progress_cb(94, "Сохранение аудиофайла...")
         return save_wav(out_path, styled, sr=DEFAULT_SAMPLE_RATE)
     finally:
         if os.path.exists(raw_wav):

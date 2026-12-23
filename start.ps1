@@ -4,16 +4,46 @@ Write-Host "  VoxLab — Студия персонализированного �
 Write-Host "============================================" -ForegroundColor Cyan
 
 $url = "http://127.0.0.1:8090"
+$labsPort = 7860
+$labsPy = Join-Path $PSScriptRoot "..\labs\venv\Scripts\python.exe"
+$labsDir = Join-Path $PSScriptRoot "..\labs\NewUI"
+$labsApp = Join-Path $labsDir "app.py"
 
-if (Test-Path "..\labs\venv\Scripts\python.exe") {
-    Write-Host "Найден локальный venv (..\labs\venv). Запуск..." -ForegroundColor Green
+function Test-PortOpen([int]$port) {
+    try {
+        $client = New-Object System.Net.Sockets.TcpClient
+        $iar = $client.BeginConnect("127.0.0.1", $port, $null, $null)
+        $ok = $iar.AsyncWaitHandle.WaitOne(300, $false)
+        if ($ok -and $client.Connected) {
+            $client.Close()
+            return $true
+        }
+        $client.Close()
+        return $false
+    } catch {
+        return $false
+    }
+}
+
+if (Test-Path $labsPy) {
+    # Start the 4-labs Gradio app together with Voice Studio if present and not already running
+    if (Test-Path $labsApp) {
+        if (-not (Test-PortOpen $labsPort)) {
+            Write-Host "Запуск сервера лабораторных (4 лабы) на http://127.0.0.1:$labsPort ..." -ForegroundColor Magenta
+            Start-Process -FilePath $labsPy -ArgumentList "app.py" -WorkingDirectory $labsDir -WindowStyle Minimized | Out-Null
+        } else {
+            Write-Host "Сервер лабораторных уже работает на http://127.0.0.1:$labsPort" -ForegroundColor DarkGray
+        }
+    }
+
+    Write-Host "Запуск VoxLab на $url ..." -ForegroundColor Green
     Start-Job -ScriptBlock { Start-Sleep -Seconds 2; Start-Process $using:url } | Out-Null
-    & "..\labs\venv\Scripts\python.exe" -m uvicorn app:app --host 127.0.0.1 --port 8090
+    & $labsPy -m uvicorn app:app --host 127.0.0.1 --port 8090
     exit $LASTEXITCODE
 }
 
 if (Test-Path ".venv\Scripts\python.exe") {
-    Write-Host "Найден локальный venv (.venv). Запуск..." -ForegroundColor Green
+    Write-Host "Найден локальный venv (.venv). Запуск VoxLab на $url ..." -ForegroundColor Green
     Start-Job -ScriptBlock { Start-Sleep -Seconds 2; Start-Process $using:url } | Out-Null
     & ".venv\Scripts\python.exe" -m uvicorn app:app --host 127.0.0.1 --port 8090
     exit $LASTEXITCODE

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Синтез голоса</title>
-  <link rel="stylesheet" href="/static/styles.css?v=11" />
+  <link rel="stylesheet" href="/static/styles.css?v=12" />
 </head>
 <body>
   <div class="app-shell">
@@ -134,6 +134,7 @@
                 </div>
                 <button class="btn-primary" id="ttsGenerateBtn">Синтезировать</button>
               </div>
+              <div class="vox-progress hidden" id="ttsProgress"></div>
 
               <div class="audio-result-card hidden" id="ttsResultCard">
                 <div class="result-meta">
@@ -294,6 +295,7 @@
 
                 <div class="card-footer-actions">
                   <button class="btn-primary full-width" id="cloneGenerateBtn">Сгенерировать профиль</button>
+                  <div class="vox-progress hidden" id="cloneProgress"></div>
 
                   <div class="file-status review-card hidden" id="cloneReviewBox">
                     <div class="range-head">
@@ -369,6 +371,7 @@
 
                 <div class="card-footer-actions">
                   <button class="btn-primary full-width" id="designGenerateBtn">Сгенерировать профиль</button>
+                  <div class="vox-progress hidden" id="designProgress"></div>
 
                   <div class="file-status review-card hidden" id="designReviewBox">
                     <div class="range-head">
@@ -450,6 +453,7 @@
                 </div>
 
                 <button class="btn-primary full-width" id="vcRunBtn">Переозвучить</button>
+                <div class="vox-progress hidden" id="vcProgress"></div>
               </div>
 
               <div class="panel-card">
@@ -505,6 +509,6 @@
   </div>
 
   <div class="toast-container" id="toastContainer"></div>
-  <script src="/static/app.js?v=11"></script>
+  <script src="/static/app.js?v=12"></script>
 </body>
 </html>

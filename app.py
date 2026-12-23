@@ -2,10 +2,11 @@ import importlib.util
 import os
 import re
 import shutil
+import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 import requests
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -59,6 +60,37 @@ from storage import (
 )
 
 app = FastAPI(title="Voice Studio", version="1.0.0")
+
+# Thread-safe in-memory progress tracking for synthesis / cloning / voice-change jobs
+_progress_store: Dict[str, dict] = {}
+_progress_lock = threading.Lock()
+
+
+def _set_progress(task_id: Optional[str], percent: int, stage: str, done: bool = False) -> None:
+    if not task_id:
+        return
+    with _progress_lock:
+        _progress_store[task_id] = {
+            "percent": max(0, min(100, int(percent))),
+            "stage": stage,
+            "done": done,
+            "updated_at": time.time(),
+        }
+
+
+def _make_progress_cb(task_id: Optional[str]):
+    if not task_id:
+        return None
+    return lambda pct, stage: _set_progress(task_id, pct, stage, done=False)
+
+
+@app.get("/api/progress/{task_id}")
+def api_get_progress(task_id: str):
+    with _progress_lock:
+        entry = _progress_store.get(task_id)
+    if not entry:
+        return {"percent": 0, "stage": "Подготовка...", "done": False}
+    return entry
 
 
 def _to_media_url(abs_path: str) -> str:
@@ -167,6 +199,7 @@ class CloneProfileReq(BaseModel):
     engine: str = "heavy"
     preview_only: bool = False
     preview_text: Optional[str] = None
+    task_id: Optional[str] = None
 
 
 class DesignProfileReq(BaseModel):
@@ -179,6 +212,7 @@ class DesignProfileReq(BaseModel):
     engine: str = "parametric"
     preview_only: bool = False
     preview_text: Optional[str] = None
+    task_id: Optional[str] = None
 
 
 class TTSReq(BaseModel):
@@ -189,6 +223,7 @@ class TTSReq(BaseModel):
     similarity: float = 0.78
     speed: float = 1.0
     language: str = "ru"
+    task_id: Optional[str] = None
 
 
 class VoiceChangeReq(BaseModel):
@@ -200,6 +235,7 @@ class VoiceChangeReq(BaseModel):
     similarity: float = 0.78
     speed: float = 1.0
     language: str = "ru"
+    task_id: Optional[str] = None
 
 
 class DiscardDraftReq(BaseModel):
@@ -420,8 +456,10 @@ def api_clone_profile(req: CloneProfileReq):
             req.preview_text
             or "Здравствуйте! Это предпрослушивание клонированного голосового профиля."
         )
+        _set_progress(req.task_id, 10, "Анализ эталонной записи...")
         ref_text = req.ref_text.strip()
         if not ref_text:
+            _set_progress(req.task_id, 18, "Автотранскрибация (Whisper)...")
             try:
                 ref_text = transcribe_audio(src, language="ru")
             except Exception:
@@ -441,9 +479,12 @@ def api_clone_profile(req: CloneProfileReq):
                 pseudo_profile,
                 str(preview_wav),
                 {"speed": 1.0, "similarity": 0.85},
+                progress_cb=_make_progress_cb(req.task_id),
             )
         except RuntimeError as exc:
+            _set_progress(req.task_id, 100, "Ошибка", done=True)
             raise HTTPException(status_code=503, detail=str(exc))
+        _set_progress(req.task_id, 100, "Готово", done=True)
         elapsed = time.perf_counter() - t0
         dur = get_duration(preview_wav)
         m = _calc_text_metrics(sample_text, elapsed, dur)
@@ -515,7 +556,9 @@ def api_design_profile(req: DesignProfileReq):
     if req.preview_only:
         out_id = f"preview_{uuid.uuid4().hex[:10]}"
         out_wav = OUTPUTS_DIR / f"{out_id}.wav"
+        _set_progress(req.task_id, 25, "Синтез образца голоса...")
         generate_designed_voice(req.prompt, params, str(out_wav), preview_text=sample_text)
+        _set_progress(req.task_id, 100, "Готово", done=True)
         elapsed = time.perf_counter() - t0
         dur = get_duration(out_wav)
         m = _calc_text_metrics(sample_text, elapsed, dur)
@@ -641,12 +684,23 @@ def api_tts(req: TTSReq):
     }
 
     t0 = time.perf_counter()
+    _set_progress(req.task_id, 5, "Подготовка синтеза...")
     try:
-        synthesize_by_engine(req.engine, req.text, profile, str(out_wav), settings)
+        synthesize_by_engine(
+            req.engine,
+            req.text,
+            profile,
+            str(out_wav),
+            settings,
+            progress_cb=_make_progress_cb(req.task_id),
+        )
     except RuntimeError as exc:
+        _set_progress(req.task_id, 100, "Ошибка", done=True)
         raise HTTPException(status_code=503, detail=str(exc))
     except Exception as exc:
+        _set_progress(req.task_id, 100, "Ошибка", done=True)
         raise HTTPException(status_code=500, detail=f"Ошибка синтеза речи: {exc}")
+    _set_progress(req.task_id, 100, "Готово", done=True)
 
     elapsed = time.perf_counter() - t0
     dur = get_duration(out_wav)
@@ -683,6 +737,7 @@ def api_voice_change(req: VoiceChangeReq):
     }
 
     t0 = time.perf_counter()
+    _set_progress(req.task_id, 5, "Подготовка переозвучки...")
     try:
         res = replace_voice(
             source_audio_path=str(src),
@@ -691,13 +746,18 @@ def api_voice_change(req: VoiceChangeReq):
             mode=req.mode,
             settings=settings,
             out_path=str(out_wav),
+            progress_cb=_make_progress_cb(req.task_id),
         )
     except RuntimeError as exc:
+        _set_progress(req.task_id, 100, "Ошибка", done=True)
         raise HTTPException(status_code=503, detail=str(exc))
     except ValueError as exc:
+        _set_progress(req.task_id, 100, "Ошибка", done=True)
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
+        _set_progress(req.task_id, 100, "Ошибка", done=True)
         raise HTTPException(status_code=500, detail=f"Ошибка переозвучки: {exc}")
+    _set_progress(req.task_id, 100, "Готово", done=True)
 
     elapsed = time.perf_counter() - t0
     dur = get_duration(out_wav)

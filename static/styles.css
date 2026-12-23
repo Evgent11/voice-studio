@@ -1038,6 +1038,53 @@ input[type="range"] {
   text-decoration: none;
 }
 
+/* Live synthesis progress bar */
+.vox-progress {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #141414;
+  border: 1px solid #2b2b2b;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vox-progress.hidden {
+  display: none !important;
+}
+.vox-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #e5e5e5;
+}
+.vox-progress-stage {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vox-progress-stats {
+  flex-shrink: 0;
+  color: #a3a3a3;
+  font-variant-numeric: tabular-nums;
+}
+.vox-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #242424;
+  overflow: hidden;
+}
+.vox-progress-fill {
+  height: 100%;
+  width: 5%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffffff 0%, #a3a3a3 100%);
+  transition: width 0.22s ease;
+}
+
 /* Toast */
 .toast-container {
   position: fixed;

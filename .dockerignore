@@ -11,3 +11,4 @@ venv/
 *.pt
 .DS_Store
 Thumbs.db
+docs/

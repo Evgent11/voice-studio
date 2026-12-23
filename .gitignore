@@ -10,3 +10,4 @@ CONTEXT_EXPORT.md
 *.log
 .DS_Store
 Thumbs.db
+docs/

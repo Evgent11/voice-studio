@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Синтез голоса</title>
+  <link rel="stylesheet" href="/static/styles.css?v=11" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+          <span>Главная</span>
+        </button>
+        <button class="nav-item" data-view="voices">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/><path d="M19 8v6"/><path d="M22 10v2"/></svg>
+          <span>Библиотека голосов</span>
+        </button>
+
+        <div class="nav-section">Инструменты</div>
+
+        <button class="nav-item" data-view="tts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h10M4 17h13"/><circle cx="19" cy="14" r="2.5"/></svg>
+          <span>Синтез речи</span>
+        </button>
+        <button class="nav-item" data-view="creation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          <span>Создание голоса</span>
+        </button>
+        <button class="nav-item" data-view="changer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 3l4 4-4 4"/><path d="M20 7H9a5 5 0 0 0-5 5"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h11a5 5 0 0 0 5-5"/></svg>
+          <span>Замена голоса</span>
+        </button>
+
+        <div class="nav-section">Учебные работы</div>
+
+        <a class="nav-item nav-external" id="labsNavLink" href="http://127.0.0.1:7860" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6"/><path d="M10 3v6.5L5.2 18a2 2 0 0 0 1.7 3h10.2a2 2 0 0 0 1.7-3L14 9.5V3"/></svg>
+          <span>Лабораторные (4 лабы)</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="models-trigger-btn" id="modelsPopoverTrigger">
+          <span class="msc-dot" id="modelsSummaryDot"></span>
+          <span class="mtb-text" id="modelsTriggerSummary">Модели</span>
+          <span class="mtb-arrow">›</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Antigravity-style Models Popover -->
+    <div class="models-popover hidden" id="modelsPopover">
+      <div class="mp-header">
+        <span>Доступность моделей</span>
+        <button type="button" class="recheck-btn" id="recheckModelsBtn">Проверить</button>
+      </div>
+      <div class="mp-body" id="modelsPopoverBody"></div>
+    </div>
+
+    <!-- Main Area -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title" id="topbarTitle">Главная</div>
+      </header>
+
+      <main class="views-container">
+        <!-- VIEW 1: HOME / GEMMA PRODUCER CHAT -->
+        <section class="view active" id="view-home">
+          <div class="home-hero">
+            <canvas class="mesh-orb hero-orb" width="112" height="112" data-rainbow="true"></canvas>
+            <h1>Голосовая студия</h1>
+
+            <div class="producer-box drop-zone" id="chatDropZone">
+              <div class="attached-chip hidden" id="chatAttachedChip">
+                <span id="chatAttachedName">audio.wav</span>
+                <button type="button" id="chatDetachBtn" title="Убрать файл">&times;</button>
+              </div>
+              <div class="producer-input-row">
+                <input type="file" id="chatFileInput" accept="audio/*" hidden />
+                <button class="icon-btn" id="chatAttachBtn" title="Прикрепить аудио">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <textarea id="chatPromptInput" rows="1" placeholder="Запрос или перетащите файл..."></textarea>
+                <button class="icon-btn" id="chatMicBtn" title="Записать с микрофона">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                </button>
+                <button class="send-btn" id="chatSendBtn" title="Отправить">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="quick-tiles">
+              <button class="tile-btn" data-nav="tts">
+                <span>Синтез речи</span>
+                <small>Текст → Голос</small>
+              </button>
+              <button class="tile-btn" data-nav="creation">
+                <span>Дизайн голоса</span>
+                <small>Описание → Профиль</small>
+              </button>
+              <button class="tile-btn" data-nav="creation">
+                <span>Клон по аудио</span>
+                <small>Сэмпл → Профиль</small>
+              </button>
+              <button class="tile-btn" data-nav="changer">
+                <span>Замена голоса</span>
+                <small>Переозвучка</small>
+              </button>
+            </div>
+
+            <div class="chat-feed hidden" id="chatFeed"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: TEXT TO SPEECH -->
+        <section class="view" id="view-tts">
+          <div class="tts-layout">
+            <div class="tts-editor-col">
+              <div class="tts-top-bar">
+                <span class="engine-badge" id="ttsEngineBadge">Spectral-VC HD</span>
+              </div>
+
+              <textarea id="ttsText" class="tts-textarea" placeholder="Введите текст для озвучки..."></textarea>
+
+              <div class="tts-bottom-bar">
+                <div class="tts-meta-left">
+                  <span class="char-counter" id="ttsCharCount">0 символов</span>
+                  <span class="eta-pill" id="ttsEta"></span>
+                </div>
+                <button class="btn-primary" id="ttsGenerateBtn">Синтезировать</button>
+              </div>
+
+              <div class="audio-result-card hidden" id="ttsResultCard">
+                <div class="result-meta">
+                  <strong id="ttsResultTitle">Готово</strong>
+                  <span id="ttsResultDuration">0.0 сек</span>
+                  <span class="metric-pill" id="ttsResultMetrics"></span>
+                </div>
+                <div class="custom-player-slot" id="ttsPlayerSlot"></div>
+                <a class="btn-ghost btn-sm" id="ttsDownloadLink" download="tts_output.wav">Скачать</a>
+              </div>
+            </div>
+
+            <!-- Right Inspector (Settings / History) -->
+            <aside class="tts-inspector">
+              <div class="inspector-tabs">
+                <button class="tab-btn active" data-tab="settings">Настройки</button>
+                <button class="tab-btn" data-tab="history">История</button>
+              </div>
+
+              <div class="tab-pane active" id="tab-settings">
+                <div class="field-group">
+                  <label>Голосовой профиль</label>
+                  <button type="button" class="voice-picker-trigger" id="ttsProfileTrigger">
+                    <canvas class="mesh-orb mini-orb" id="ttsSelectedOrb" width="48" height="48" data-colors='["#ffffff","#a3a3a3","#525252"]'></canvas>
+                    <span class="vpt-name" id="ttsSelectedName">Выбрать профиль</span>
+                    <span class="vpt-chevron">▾</span>
+                  </button>
+                </div>
+
+                <div class="field-group">
+                  <label>Модель синтеза</label>
+                  <div class="engine-cards" id="ttsEngineCards">
+                    <button type="button" class="engine-card active" data-engine="heavy">
+                      <div class="ec-top">
+                        <strong>Spectral-VC HD</strong>
+                        <span class="tag-hd" data-status-badge="heavy">F0 + Тембр</span>
+                      </div>
+                    </button>
+                    <button type="button" class="engine-card" data-engine="xtts_v2">
+                      <div class="ec-top">
+                        <strong>Coqui XTTS-v2</strong>
+                        <span class="tag-fast" data-status-badge="xtts_v2">Zero-Shot</span>
+                      </div>
+                    </button>
+                    <button type="button" class="engine-card" data-engine="f5_tts">
+                      <div class="ec-top">
+                        <strong>F5-TTS Flow (RU)</strong>
+                        <span class="tag-fast" data-status-badge="f5_tts">Diffusion</span>
+                      </div>
+                    </button>
+                    <button type="button" class="engine-card" data-engine="light">
+                      <div class="ec-top">
+                        <strong>Fast Local DSP</strong>
+                        <span class="tag-fast" data-status-badge="light">Fast • CPU</span>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <div class="range-head">
+                    <label for="ttsStability">Стабильность</label>
+                    <span id="ttsStabilityVal">0.65</span>
+                  </div>
+                  <input type="range" id="ttsStability" min="0" max="1" step="0.05" value="0.65" />
+                </div>
+
+                <div class="field-group">
+                  <div class="range-head">
+                    <label for="ttsSimilarity">Схожесть</label>
+                    <span id="ttsSimilarityVal">0.78</span>
+                  </div>
+                  <input type="range" id="ttsSimilarity" min="0" max="1" step="0.05" value="0.78" />
+                </div>
+
+                <div class="field-group">
+                  <div class="range-head">
+                    <label for="ttsSpeed">Скорость</label>
+                    <span id="ttsSpeedVal">1.00x</span>
+                  </div>
+                  <input type="range" id="ttsSpeed" min="0.7" max="1.4" step="0.05" value="1.0" />
+                </div>
+
+                <div class="field-group">
+                  <label for="ttsLanguage">Язык</label>
+                  <select id="ttsLanguage">
+                    <option value="ru" selected>Русский (RU)</option>
+                    <option value="en">English (EN)</option>
+                    <option value="auto">Авто</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="tab-pane" id="tab-history">
+                <div class="history-list" id="historyList"></div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- VIEW 3: VOICE CREATION (Cloning + Voice Design) -->
+        <section class="view" id="view-creation">
+          <div class="narrow-container">
+            <div class="section-header">
+              <h2>Создание голоса</h2>
+            </div>
+
+            <div class="creation-grid">
+              <!-- Card A: Instant Voice Clone -->
+              <div class="creation-card">
+                <canvas class="mesh-orb orb-showcase" width="124" height="124" data-colors='["#10b981","#0ea5e9","#34d399"]'></canvas>
+                <h3>Клонирование по аудио</h3>
+
+                <div class="drop-zone file-drop-box" id="cloneDropZone">
+                  <input type="file" id="cloneFileInput" accept="audio/*" hidden />
+                  <span>Перетащите аудиофайл сюда</span>
+                  <div class="upload-row">
+                    <button class="btn-secondary btn-sm" id="cloneUploadBtn">Выбрать файл</button>
+                    <button class="btn-secondary btn-sm" id="cloneMicBtn">Микрофон</button>
+                  </div>
+                </div>
+
+                <div class="file-status hidden" id="cloneFileStatus">
+                  <span id="cloneFileName"></span>
+                  <div class="custom-player-slot" id="cloneSourcePlayerSlot"></div>
+                </div>
+
+                <div class="field-group">
+                  <label for="cloneName">Название профиля</label>
+                  <input type="text" id="cloneName" placeholder="Название профиля" />
+                </div>
+
+                <div class="field-group">
+                  <div class="range-head">
+                    <label for="cloneRefText">Текст на записи</label>
+                    <button class="link-btn" id="cloneTranscribeBtn" type="button">Распознать</button>
+                  </div>
+                  <textarea id="cloneRefText" rows="2" placeholder="Текст образца..."></textarea>
+                </div>
+
+                <div class="field-group">
+                  <div class="range-head">
+                    <label for="cloneEngineSelect">Модель генерации</label>
+                    <span class="eta-pill" id="cloneEta"></span>
+                  </div>
+                  <select id="cloneEngineSelect">
+                    <option value="heavy" selected>Spectral-VC HD (F0 + Тембр)</option>
+                    <option value="xtts_v2">Coqui XTTS-v2</option>
+                    <option value="f5_tts">F5-TTS Flow (RU)</option>
+                    <option value="light">Fast Local DSP</option>
+                  </select>
+                </div>
+
+                <div class="field-group">
+                  <label for="cloneDesc">Описание</label>
+                  <input type="text" id="cloneDesc" placeholder="Краткая заметка" />
+                </div>
+
+                <div class="card-footer-actions">
+                  <button class="btn-primary full-width" id="cloneGenerateBtn">Сгенерировать профиль</button>
+
+                  <div class="file-status review-card hidden" id="cloneReviewBox">
+                    <div class="range-head">
+                      <span>Сгенерированный пример:</span>
+                      <span class="metric-pill" id="clonePreviewMetrics"></span>
+                    </div>
+                    <div class="custom-player-slot" id="cloneSynthPlayerSlot"></div>
+                    <div class="btn-row" style="margin-bottom:0;margin-top:6px;">
+                      <button class="btn-primary" id="cloneSaveBtn">Сохранить профиль</button>
+                      <button class="btn-ghost" id="cloneCancelBtn">Отменить</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card B: Voice Design by Text -->
+              <div class="creation-card">
+                <canvas class="mesh-orb orb-showcase" width="124" height="124" data-colors='["#f97316","#a855f7","#ec4899"]'></canvas>
+                <h3>Дизайн голоса по тексту</h3>
+
+                <div class="field-group">
+                  <label for="designName">Название профиля</label>
+                  <input type="text" id="designName" placeholder="Название профиля" />
+                </div>
+
+                <div class="field-group">
+                  <label for="designPrompt">Описание голоса</label>
+                  <textarea id="designPrompt" rows="2" placeholder="Опишите тембр и подачу..."></textarea>
+                </div>
+
+                <div class="design-params-grid">
+                  <div class="field-group">
+                    <label for="designGender">База тембра</label>
+                    <select id="designGender">
+                      <option value="male">Мужской</option>
+                      <option value="female">Женский</option>
+                      <option value="neutral">Нейтральный</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <div class="range-head">
+                      <label for="designPitch">Высота</label>
+                      <span id="designPitchVal">0.0 st</span>
+                    </div>
+                    <input type="range" id="designPitch" min="-6" max="6" step="0.5" value="0" />
+                  </div>
+                  <div class="field-group">
+                    <div class="range-head">
+                      <label for="designWarmth">Теплота</label>
+                      <span id="designWarmthVal">0.15</span>
+                    </div>
+                    <input type="range" id="designWarmth" min="-0.8" max="0.8" step="0.05" value="0.15" />
+                  </div>
+                  <div class="field-group">
+                    <div class="range-head">
+                      <label for="designSpeed">Темп</label>
+                      <span id="designSpeedVal">1.00x</span>
+                    </div>
+                    <input type="range" id="designSpeed" min="0.75" max="1.35" step="0.05" value="1.0" />
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <div class="range-head">
+                    <label for="designEngineSelect">Модель создания голоса</label>
+                    <span class="eta-pill" id="designEta"></span>
+                  </div>
+                  <select id="designEngineSelect">
+                    <option value="parametric" selected>Parametric F0 + Форманты</option>
+                    <option value="parler_tts">Parler-TTS Mini (Text-to-Voice)</option>
+                  </select>
+                </div>
+
+                <div class="card-footer-actions">
+                  <button class="btn-primary full-width" id="designGenerateBtn">Сгенерировать профиль</button>
+
+                  <div class="file-status review-card hidden" id="designReviewBox">
+                    <div class="range-head">
+                      <span>Сгенерированный пример:</span>
+                      <span class="metric-pill" id="designPreviewMetrics"></span>
+                    </div>
+                    <div class="custom-player-slot" id="designPlayerSlot"></div>
+                    <div class="btn-row" style="margin-bottom:0;margin-top:6px;">
+                      <button class="btn-primary" id="designSaveBtn">Сохранить профиль</button>
+                      <button class="btn-ghost" id="designCancelBtn">Отменить</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: VOICE CHANGER -->
+        <section class="view" id="view-changer">
+          <div class="narrow-container">
+            <div class="section-header">
+              <h2>Замена голоса на записи</h2>
+            </div>
+
+            <div class="changer-grid">
+              <div class="panel-card">
+                <h3>Исходная запись</h3>
+                <div class="drop-zone file-drop-box" id="vcDropZone">
+                  <input type="file" id="vcFileInput" accept="audio/*" hidden />
+                  <span>Перетащите аудиофайл сюда</span>
+                  <div class="upload-row">
+                    <button class="btn-secondary btn-sm" id="vcUploadBtn">Выбрать файл</button>
+                    <button class="btn-secondary btn-sm" id="vcMicBtn">Микрофон</button>
+                  </div>
+                </div>
+
+                <div class="file-status hidden" id="vcSourceStatus">
+                  <span id="vcSourceName"></span>
+                  <div class="custom-player-slot" id="vcSourcePlayerSlot"></div>
+                </div>
+
+                <div class="field-group">
+                  <label>Целевой профиль</label>
+                  <button type="button" class="voice-picker-trigger" id="vcProfileTrigger">
+                    <canvas class="mesh-orb mini-orb" id="vcSelectedOrb" width="48" height="48" data-colors='["#ffffff","#a3a3a3","#525252"]'></canvas>
+                    <span class="vpt-name" id="vcSelectedName">Выбрать профиль</span>
+                    <span class="vpt-chevron">▾</span>
+                  </button>
+                </div>
+
+                <div class="field-group">
+                  <div class="range-head">
+                    <label for="vcEngineSelect">Движок</label>
+                    <span class="eta-pill" id="vcEta"></span>
+                  </div>
+                  <select id="vcEngineSelect">
+                    <option value="heavy" selected>Spectral-VC HD (F0 + Тембр)</option>
+                    <option value="xtts_v2">Coqui XTTS-v2</option>
+                    <option value="f5_tts">F5-TTS Flow (RU)</option>
+                    <option value="light">Fast Local DSP</option>
+                  </select>
+                </div>
+
+                <div class="field-group">
+                  <label for="vcModeSelect">Метод</label>
+                  <select id="vcModeSelect">
+                    <option value="asr_tts">По тексту с таймкодами (Whisper → TTS)</option>
+                    <option value="timbre_dsp">Прямая замена тембра</option>
+                  </select>
+                </div>
+
+                <div class="field-group">
+                  <div class="range-head">
+                    <label for="vcSpeed">Скорость</label>
+                    <span id="vcSpeedVal">1.00x</span>
+                  </div>
+                  <input type="range" id="vcSpeed" min="0.75" max="1.35" step="0.05" value="1.0" />
+                </div>
+
+                <button class="btn-primary full-width" id="vcRunBtn">Переозвучить</button>
+              </div>
+
+              <div class="panel-card">
+                <h3>Результат</h3>
+                <div class="vc-empty" id="vcEmptyState">Нет обработанной записи</div>
+                <div class="vc-result hidden" id="vcResultBox">
+                  <div class="compare-block">
+                    <span>Оригинал</span>
+                    <div class="custom-player-slot" id="vcCompareOrigSlot"></div>
+                  </div>
+                  <div class="compare-block highlight">
+                    <div class="range-head">
+                      <span>Новый голос: <strong id="vcResultProfileName"></strong></span>
+                      <span class="metric-pill" id="vcResultMetrics"></span>
+                    </div>
+                    <div class="custom-player-slot" id="vcResultPlayerSlot"></div>
+                    <a class="btn-ghost btn-sm" id="vcDownloadLink" download="revoiced.wav">Скачать</a>
+                  </div>
+                  <div class="transcript-box">
+                    <label>Текст:</label>
+                    <p id="vcTranscriptText"></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: VOICES LIBRARY -->
+        <section class="view" id="view-voices">
+          <div class="narrow-container">
+            <div class="section-header row-between">
+              <h2>Библиотека голосов</h2>
+              <button class="btn-primary" id="goCreateVoiceBtn">+ Новый голос</button>
+            </div>
+            <div class="voices-grid" id="voicesGrid"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Blur Overlay Voice Picker -->
+  <div class="voice-overlay" id="voicePickerOverlay" aria-hidden="true">
+    <div class="voice-overlay-panel" id="voicePickerPanel">
+      <div class="vo-header">
+        <h3>Выбор голосового профиля</h3>
+        <button type="button" class="vo-close" id="voicePickerClose">&times;</button>
+      </div>
+      <input type="text" id="voicePickerSearch" class="vo-search" placeholder="Поиск профиля..." />
+      <div class="vo-grid" id="voicePickerGrid"></div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="/static/app.js?v=11"></script>
+</body>
+</html>

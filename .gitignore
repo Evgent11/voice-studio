@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+data/
+CONTEXT_EXPORT.md
+*.pt
+*.wav
+*.log
+.DS_Store
+Thumbs.db

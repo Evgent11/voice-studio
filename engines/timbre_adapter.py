@@ -67,10 +67,16 @@ def _build_training_pairs(
     src_frames = extract_band_envelopes(base_audio, sr, n_bands=n_bands)
     ref_frames = extract_band_envelopes(ref_audio, sr, n_bands=n_bands)
 
-    # Target per-band distribution summary from reference speaker + smooth delta
+    # Frame-dependent distribution alignment (mean + per-band variance ratio)
+    # so the adapter learns non-constant spectral shaping across voiced frames.
     ref_mean = np.mean(ref_frames, axis=0, keepdims=True)
+    ref_std = np.std(ref_frames, axis=0, keepdims=True)
     src_mean = np.mean(src_frames, axis=0, keepdims=True)
-    delta = np.clip(ref_mean - src_mean, -0.65, 0.65)
+    src_std = np.std(src_frames, axis=0, keepdims=True)
+
+    scale = np.clip(ref_std / np.maximum(src_std, 1e-3), 0.65, 1.5)
+    aligned = (src_frames - src_mean) * scale + ref_mean
+    delta = np.clip(aligned - src_frames, -0.65, 0.65)
     target_frames = src_frames + delta
     return src_frames.astype(np.float32), target_frames.astype(np.float32)
 

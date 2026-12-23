@@ -44,16 +44,19 @@ def replace_voice(
 
     if mode == "timbre_dsp":
         if progress_cb:
-            progress_cb(40, "Анализ спектрального центроида...")
+            progress_cb(40, "Оценка частоты основного тона F0...")
+        from engines.heavy_engine import _estimate_f0_hz
+
         target_dsp = _estimate_profile_dsp(profile)
-        # Estimate source spectral tilt to shift relative timbre toward target profile
-        src_spec = np.abs(np.fft.rfft(src_audio[: min(src_audio.size, sr * 3)]))
-        src_freqs = np.fft.rfftfreq(min(src_audio.size, sr * 3), d=1.0 / sr)
-        src_centroid = float((src_freqs * src_spec).sum() / (src_spec.sum() + 1e-8))
-        src_pitch_offset = float(np.clip((src_centroid - 1650.0) / 220.0, -4.0, 4.0))
-        delta_pitch = float(
-            np.clip(target_dsp["pitch_semitones"] - src_pitch_offset, -7.0, 7.0)
-        )
+        ref_audio_path = profile.get("ref_audio_path") or ""
+        if ref_audio_path and os.path.exists(ref_audio_path):
+            ref_audio, _ = load_audio_mono(ref_audio_path, target_sr=sr)
+            src_f0 = _estimate_f0_hz(src_audio, sr)
+            ref_f0 = _estimate_f0_hz(ref_audio, sr)
+            ratio = float(np.clip(ref_f0 / max(src_f0, 60.0), 0.70, 1.42))
+            delta_pitch = float(np.clip(12.0 * np.log2(ratio), -6.0, 6.0))
+        else:
+            delta_pitch = float(np.clip(target_dsp["pitch_semitones"], -6.0, 6.0))
 
         if progress_cb:
             progress_cb(72, "Преобразование тембра (WSOLA)...")

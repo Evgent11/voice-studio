@@ -110,7 +110,9 @@ def load_audio_mono(
 def normalize_audio(audio: np.ndarray, peak: float = 0.92) -> np.ndarray:
     if audio.size == 0:
         return audio
-    audio = np.nan_to_num(audio, nan=0.0, posinf=0.0, neginf=0.0)
+    audio = np.nan_to_num(audio, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
+    # Remove DC offset (prevents constant bias from SAPI/other backends)
+    audio = audio - float(np.mean(audio))
     max_val = float(np.max(np.abs(audio)))
     if max_val > 1e-6:
         audio = audio * (peak / max_val)

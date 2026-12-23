@@ -390,21 +390,21 @@ def api_upload(file: UploadFile = File(...)):
 
     try:
         audio, sr = load_audio_mono(raw_path, target_sr=DEFAULT_SAMPLE_RATE)
+        if audio.size == 0:
+            raise ValueError("Аудиофайл пуст или не содержит аудиоданных")
         save_wav(wav_path, audio, sr=sr)
         if raw_path.exists():
             raw_path.unlink()
     except Exception as exc:
-        if raw_path.exists() and ext == ".wav":
-            raw_path.rename(wav_path)
-        else:
-            if raw_path.exists():
+        for leftover in (raw_path, wav_path):
+            if leftover.exists():
                 try:
-                    raw_path.unlink()
+                    leftover.unlink()
                 except OSError:
                     pass
-            raise HTTPException(
-                status_code=400, detail=f"Не удалось декодировать аудио: {exc}"
-            )
+        raise HTTPException(
+            status_code=400, detail=f"Не удалось декодировать аудио: {exc}"
+        )
 
     return {
         "file_id": file_id,
@@ -557,7 +557,9 @@ def api_design_profile(req: DesignProfileReq):
         out_id = f"preview_{uuid.uuid4().hex[:10]}"
         out_wav = OUTPUTS_DIR / f"{out_id}.wav"
         _set_progress(req.task_id, 25, "Синтез образца голоса...")
-        generate_designed_voice(req.prompt, params, str(out_wav), preview_text=sample_text)
+        generate_designed_voice(
+            req.prompt, params, str(out_wav), preview_text=sample_text, engine=req.engine
+        )
         _set_progress(req.task_id, 100, "Готово", done=True)
         elapsed = time.perf_counter() - t0
         dur = get_duration(out_wav)
@@ -571,7 +573,9 @@ def api_design_profile(req: DesignProfileReq):
 
     pid = uuid.uuid4().hex[:12]
     dst_wav = PROFILES_DIR / f"{pid}.wav"
-    generate_designed_voice(req.prompt, params, str(dst_wav), preview_text=sample_text)
+    generate_designed_voice(
+        req.prompt, params, str(dst_wav), preview_text=sample_text, engine=req.engine
+    )
 
     profile = create_profile(
         profile_id=pid,

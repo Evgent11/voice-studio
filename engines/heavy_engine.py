@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, Optional
 import numpy as np
 from scipy.signal import istft, stft
 
-from audio_utils import apply_voice_dsp, load_audio_mono, normalize_audio, save_wav
+from audio_utils import apply_voice_dsp, load_audio_mono, normalize_audio, save_wav, trim_silence
 from config import DEFAULT_SAMPLE_RATE
 from engines.light_engine import (
     _synthesize_clean_fallback,
@@ -168,6 +168,8 @@ def _synthesize_xtts(
         speed=speed,
     )
     audio, _ = load_audio_mono(out_path, target_sr=DEFAULT_SAMPLE_RATE)
+    # Trim trailing babble/silence tail occasionally produced by XTTS-v2
+    audio = trim_silence(audio, sr=DEFAULT_SAMPLE_RATE, threshold=0.015)
     return save_wav(out_path, audio, sr=DEFAULT_SAMPLE_RATE)
 
 

@@ -46,14 +46,18 @@ def generate_designed_voice(
     params: Dict[str, Any],
     out_path: str,
     preview_text: Optional[str] = None,
+    engine: str = "parametric",
 ) -> str:
-    """Dedicated Voice Design synthesis (Parler-TTS if installed, else parametric F0/formant)."""
+    """Dedicated Voice Design synthesis.
+
+    Uses Parler-TTS ONLY when engine == 'parler_tts'; defaults to fast local parametric F0/formant.
+    """
     sample_text = (
         preview_text
         or "Здравствуйте! Это образец нового персонализированного голоса, созданного по описанию."
     )
 
-    if is_parler_available():
+    if engine == "parler_tts" and is_parler_available():
         global _parler_model, _parler_tokenizer
         import torch
         from parler_tts import ParlerTTSForConditionalGeneration

@@ -11,7 +11,7 @@ import numpy as np
 import requests
 import torch
 
-from audio_utils import apply_voice_dsp, load_audio_mono, save_wav
+from audio_utils import apply_voice_dsp, load_audio_mono, save_wav, trim_silence
 from config import DEFAULT_SAMPLE_RATE, EDGE_TTS_KEY, EDGE_TTS_URL, EDGE_TTS_VOICES
 
 _f5_model = None
@@ -167,6 +167,66 @@ def _split_chunks(text: str, max_len: int = 450) -> List[str]:
     return chunks or [text[:max_len]]
 
 
+def _int_to_ru_words(n: int) -> str:
+    """Convert non-negative integer (0..999999) into Russian words."""
+    if n == 0:
+        return "ноль"
+    units_m = ["", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять"]
+    units_f = ["", "одна", "две", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять"]
+    teens = [
+        "десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать",
+        "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать",
+    ]
+    tens = ["", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто"]
+    hundreds = ["", "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"]
+
+    def _triplet(val: int, female: bool = False) -> List[str]:
+        out: List[str] = []
+        h, rem = divmod(val, 100)
+        if h:
+            out.append(hundreds[h])
+        if 10 <= rem <= 19:
+            out.append(teens[rem - 10])
+        else:
+            t, u = divmod(rem, 10)
+            if t:
+                out.append(tens[t])
+            if u:
+                out.append((units_f if female else units_m)[u])
+        return out
+
+    words: List[str] = []
+    th, rem = divmod(n, 1000)
+    if th:
+        words.extend(_triplet(th, female=True))
+        th_mod100 = th % 100
+        th_mod10 = th % 10
+        if 11 <= th_mod100 <= 19 or th_mod10 == 0 or th_mod10 >= 5:
+            words.append("тысяч")
+        elif th_mod10 == 1:
+            words.append("тысяча")
+        else:
+            words.append("тысячи")
+    if rem:
+        words.extend(_triplet(rem, female=False))
+    return " ".join(words)
+
+
+def _normalize_ru_numbers(text: str) -> str:
+    """Replace percentages and integers (up to 6 digits) with Russian words for Silero v4_ru."""
+    if not re.search(r"[а-яА-ЯёЁ]", text):
+        return text
+    s = re.sub(r"(\d+)\s*%", lambda m: f"{m.group(1)} процентов", text)
+
+    def _repl(m: re.Match) -> str:
+        raw = m.group(0)
+        if len(raw) <= 6:
+            return _int_to_ru_words(int(raw))
+        return " ".join(_int_to_ru_words(int(ch)) for ch in raw)
+
+    return re.sub(r"\d+", _repl, s)
+
+
 def _synthesize_silero_wav(
     text: str,
     out_wav: str,
@@ -175,6 +235,7 @@ def _synthesize_silero_wav(
     progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> bool:
     """Offline neural Russian TTS via Silero v4_ru (natural prosody, zero robotic SAPI)."""
+    text = _normalize_ru_numbers(text)
     # Only use Silero ru when text is predominantly Cyrillic (no raw digits/Latin unsupported chars)
     if not re.search(r"[а-яА-ЯёЁ]", text):
         return False
@@ -281,35 +342,57 @@ def synthesize_f5(
     ref_text = profile.get("ref_text") or ""
     if not (ref_audio and os.path.exists(ref_audio)):
         raise RuntimeError("У выбранного профиля отсутствует референсное аудио для F5-TTS.")
-    if not ref_text.strip():
-        if progress_cb:
-            progress_cb(15, "Распознавание эталонного аудио (Whisper)...")
-        try:
-            from audio_utils import transcribe_audio
 
-            ref_text = transcribe_audio(ref_audio, language="ru")
-        except Exception:
-            ref_text = ""
-    if progress_cb:
-        progress_cb(30, "Загрузка F5-TTS (RU)...")
-    model = _get_f5_model()
-    nfe_step = int(16 + round(stability * 16))
-    if progress_cb:
-        progress_cb(50, f"Диффузионный синтез F5-TTS ({nfe_step} шагов)...")
-    wav, sr, _ = model.infer(
-        ref_file=ref_audio,
-        ref_text=ref_text,
-        gen_text=text,
-        speed=speed,
-        nfe_step=nfe_step,
-    )
-    if progress_cb:
-        progress_cb(90, "Нормализация и сохранение WAV...")
-    audio = np.asarray(wav, dtype=np.float32)
-    if sr != DEFAULT_SAMPLE_RATE:
-        save_wav(out_path, audio, sr=sr)
-        audio, _ = load_audio_mono(out_path, DEFAULT_SAMPLE_RATE)
-    return save_wav(out_path, audio, sr=DEFAULT_SAMPLE_RATE)
+    # Trim long reference audio to <= 12s so F5-TTS attention stays stable
+    max_ref_sec = 12.0
+    tmp_ref_wav: Optional[str] = None
+    effective_ref = ref_audio
+    try:
+        ref_arr, ref_sr = load_audio_mono(ref_audio, target_sr=DEFAULT_SAMPLE_RATE)
+        ref_trimmed = trim_silence(ref_arr, sr=ref_sr)
+        if ref_trimmed.size > int(max_ref_sec * ref_sr):
+            ref_trimmed = ref_trimmed[: int(max_ref_sec * ref_sr)]
+            fd, tmp_ref_wav = tempfile.mkstemp(suffix=".wav")
+            os.close(fd)
+            save_wav(tmp_ref_wav, ref_trimmed, sr=ref_sr)
+            effective_ref = tmp_ref_wav
+            ref_text = ""  # Re-transcribe the exact trimmed clip so ref_text matches audio
+
+        if not ref_text.strip():
+            if progress_cb:
+                progress_cb(15, "Распознавание эталонного аудио (Whisper)...")
+            try:
+                from audio_utils import transcribe_audio
+
+                ref_text = transcribe_audio(effective_ref, language="ru")
+            except Exception:
+                ref_text = ""
+        if progress_cb:
+            progress_cb(30, "Загрузка F5-TTS (RU)...")
+        model = _get_f5_model()
+        nfe_step = int(16 + round(stability * 16))
+        if progress_cb:
+            progress_cb(50, f"Диффузионный синтез F5-TTS ({nfe_step} шагов)...")
+        wav, sr, _ = model.infer(
+            ref_file=effective_ref,
+            ref_text=ref_text,
+            gen_text=text,
+            speed=speed,
+            nfe_step=nfe_step,
+        )
+        if progress_cb:
+            progress_cb(90, "Нормализация и сохранение WAV...")
+        audio = np.asarray(wav, dtype=np.float32)
+        if sr != DEFAULT_SAMPLE_RATE:
+            save_wav(out_path, audio, sr=sr)
+            audio, _ = load_audio_mono(out_path, DEFAULT_SAMPLE_RATE)
+        return save_wav(out_path, audio, sr=DEFAULT_SAMPLE_RATE)
+    finally:
+        if tmp_ref_wav and os.path.exists(tmp_ref_wav):
+            try:
+                os.remove(tmp_ref_wav)
+            except OSError:
+                pass
 
 
 def synthesize_light(
